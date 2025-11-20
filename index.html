@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NeoFin 💠</title>
+  <meta name="theme-color" content="#0a0a1a" />
+
+  <style>
+    * { box-sizing: border-box; font-family: 'Poppins', sans-serif; }
+    body {
+      background: radial-gradient(circle at top, #0a0a1a, #000);
+      color: #fff; margin:0; padding:0;
+      display:flex; flex-direction:column; align-items:center;
+      min-height:100vh; overflow-x:hidden;
+    }
+    h1 { font-size:1.8em; margin:20px 0 10px 0; color:#00ffff; text-shadow:0 0 10px #00ffff; }
+    h2 { font-size:1em; color:#aaa; text-align:center; margin-bottom:20px; }
+
+    .container {
+      width:90%; max-width:420px;
+      background: rgba(20,20,40,0.9); border-radius:20px;
+      box-shadow:0 0 20px #00ffff33; padding:20px;
+      backdrop-filter:blur(10px);
+    }
+
+    input, select, button {
+      width:100%; margin:8px 0; padding:10px; border:none;
+      border-radius:10px; font-size:1em; outline:none;
+    }
+    input, select { background: rgba(255,255,255,0.1); color:#fff; }
+    button { background: linear-gradient(45deg, #00ffff, #6a00ff); color:#000; font-weight:bold; transition: transform 0.2s, box-shadow 0.2s; }
+    button:hover { transform: scale(1.03); box-shadow:0 0 15px #00ffff99; }
+
+    .list { margin-top:20px; max-height:300px; overflow-y:auto; }
+    .item {
+      background: rgba(255,255,255,0.05); margin:5px 0; padding:10px; border-radius:10px;
+      display:flex; justify-content:space-between; align-items:center; animation:fadeIn 0.3s ease;
+    }
+    .total { margin-top:20px; font-size:1.2em; text-align:center; font-weight:bold; }
+    canvas { margin-top:20px; width:100%; height:220px; }
+    #limpar { background: linear-gradient(45deg, #ff0055, #ff6600); color:#fff; margin-top:10px; }
+
+    .salario-area { margin-top:20px; text-align:center; }
+    .salario-area input { width:60%; text-align:center; font-weight:bold; }
+    .status { font-size:1.1em; margin-top:10px; font-weight:bold; }
+
+    .progress-container {
+      width:100%; background: rgba(255,255,255,0.1); border-radius:10px;
+      overflow:hidden; height:20px; margin-top:15px;
+    }
+    .progress-bar { height:100%; width:0%; background:linear-gradient(90deg,#00ff88,#00ffff); transition:width 0.5s ease, background 0.5s ease; }
+
+    .filtro-area { display:flex; justify-content:space-between; margin-top:10px; gap:5px; }
+    .filtro-area button { flex:1; font-weight:bold; }
+
+    @keyframes fadeIn { from {opacity:0; transform:translateY(10px);} to {opacity:1; transform:translateY(0);} }
+    ::-webkit-scrollbar { width:5px; }
+    ::-webkit-scrollbar-thumb { background:#00ffff55; border-radius:5px; }
+  </style>
+</head>
+<body>
+  <h1>NeoFin 💠</h1>
+  <h2 id="dataAtual"></h2>
+
+  <div class="container">
+    <input type="text" id="descricao" placeholder="Descrição do gasto">
+    <input type="text" id="valor" placeholder="Valor (R$)">
+    <select id="categoria">
+      <option>Alimentação</option>
+      <option>Transporte</option>
+      <option>Saúde</option>
+      <option>Lazer</option>
+      <option>Contas</option>
+      <option>Outros</option>
+    </select>
+    <button id="adicionar">Adicionar</button>
+    <button id="limpar">Limpar Tudo</button>
+
+    <!-- Área do salário e barra de progresso -->
+    <div class="salario-area">
+      <input type="text" id="salario" placeholder="💵 Salário do mês (R$)">
+      <button id="salvarSalario">Salvar Salário</button>
+
+      <div class="progress-container">
+        <div class="progress-bar" id="progressBar"></div>
+      </div>
+
+      <div class="status" id="status"></div>
+    </div>
+
+    <!-- Botões filtro -->
+    <div class="filtro-area">
+      <button id="filtrarDia">Dia</button>
+      <button id="filtrarSemana">Semana</button>
+      <button id="filtrarMes">Mês</button>
+    </div>
+
+    <div class="list" id="lista"></div>
+    <div class="total" id="total"></div>
+    <canvas id="grafico"></canvas>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script>
+    const descricaoEl = document.getElementById('descricao');
+    const valorEl = document.getElementById('valor');
+    const categoriaEl = document.getElementById('categoria');
+    const lista = document.getElementById('lista');
+    const totalEl = document.getElementById('total');
+    const dataAtualEl = document.getElementById('dataAtual');
+    const ctx = document.getElementById('grafico');
+    const salarioEl = document.getElementById('salario');
+    const statusEl = document.getElementById('status');
+    const progressBar = document.getElementById('progressBar');
+
+    let gastos = JSON.parse(localStorage.getItem('gastos')) || [];
+    let salario = parseFloat(localStorage.getItem('salario')) || 0;
+    let grafico;
+    let filtroAtual = 'mes'; // padrão exibir mês
+
+    if(salario>0) salarioEl.value = salario.toLocaleString('pt-BR',{minimumFractionDigits:2, maximumFractionDigits:2});
+
+    function formatarData(){
+      const diasSemana=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
+      const meses=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+      const d=new Date();
+      return `${diasSemana[d.getDay()]}, ${d.getDate()} de ${meses[d.getMonth()]} de ${d.getFullYear()}`;
+    }
+
+    function atualizarData(){ dataAtualEl.textContent=formatarData(); }
+
+    function salvar(){ localStorage.setItem('gastos', JSON.stringify(gastos)); }
+
+    function formatarReal(valor){ return Number(valor).toLocaleString('pt-BR',{style:'currency', currency:'BRL'}); }
+
+    function filtrarGastos(){
+      const agora=new Date();
+      return gastos.filter(g=>{
+        const [d,m,a]=g.data.split('/').map(Number);
+        const dataGasto=new Date(a,m-1,d);
+        if(filtroAtual==='dia') return d===agora.getDate() && m===agora.getMonth()+1 && a===agora.getFullYear();
+        else if(filtroAtual==='semana'){
+          const primeiroDiaSemana=new Date(agora); primeiroDiaSemana.setDate(agora.getDate()-agora.getDay());
+          const ultimoDiaSemana=new Date(primeiroDiaSemana); ultimoDiaSemana.setDate(primeiroDiaSemana.getDate()+6);
+          return dataGasto>=primeiroDiaSemana && dataGasto<=ultimoDiaSemana;
+        } else return m===agora.getMonth()+1 && a===agora.getFullYear();
+      });
+    }
+
+    function atualizarStatus(total){
+      if(salario>0){
+        const percentual=Math.min((total/salario)*100,100);
+        progressBar.style.width=`${percentual}%`;
+        if(total>salario){
+          progressBar.style.background='linear-gradient(90deg,#ff4444,#ff6600)';
+          totalEl.style.color='#ff4444';
+          statusEl.style.color='#ff4444';
+          statusEl.textContent='⚠️ Você ultrapassou seu salário mensal!';
+        } else {
+          progressBar.style.background='linear-gradient(90deg,#00ff88,#00ffff)';
+          totalEl.style.color='#00ff88';
+          statusEl.style.color='#00ff88';
+          statusEl.textContent='🎉 Parabéns! Você está dentro do seu limite.';
+        }
+      } else { progressBar.style.width='0%'; statusEl.textContent=''; totalEl.style.color='#00ffff'; }
+    }
+
+    function atualizarTela(){
+      lista.innerHTML='';
+      const gastosFiltrados=filtrarGastos();
+      let total=0; const categorias={};
+      gastosFiltrados.forEach(g=>{
+        total+=g.valor;
+        categorias[g.categoria]=(categorias[g.categoria]||0)+g.valor;
+        const div=document.createElement('div');
+        div.className='item';
+        div.innerHTML=`<div><strong>${g.descricao}</strong><br><small>${g.data}</small></div>
+                       <div style="text-align:right;"><div>${formatarReal(g.valor)}</div><small>${g.categoria}</small></div>`;
+        lista.appendChild(div);
+      });
+      totalEl.textContent=`💰 Total: ${formatarReal(total)}`;
+      atualizarStatus(total);
+      if(grafico) grafico.destroy();
+      grafico=new Chart(ctx,{type:'doughnut',data:{labels:Object.keys(categorias),datasets:[{data:Object.values(categorias),backgroundColor:['#00ffff','#6a00ff','#ff00c8','#00ff88','#ffaa00','#ff5500']}]},options:{plugins:{legend:{labels:{color:'#fff'}}}}});
+    }
+
+    function adicionarGasto(){
+      const descricao=descricaoEl.value.trim();
+      let valorStr = valorEl.value.replace(/\./g,'').replace(',','.');
+      const valor=parseFloat(valorStr);
+      const categoria=categoriaEl.value;
+      if(!descricao||isNaN(valor)){ alert('Preencha a descrição e o valor!'); return; }
+      const data=new Date();
+      const gasto={
+        descricao,
+        valor,
+        categoria,
+        data:`${String(data.getDate()).padStart(2,'0')}/${String(data.getMonth()+1).padStart(2,'0')}/${data.getFullYear()}`
+      };
+      gastos.push(gasto); salvar(); descricaoEl.value=''; valorEl.value=''; atualizarTela();
+    }
+
+    function limparTudo(){
+      if(confirm('Tem certeza que deseja limpar todos os gastos?')){ gastos=[]; salvar(); atualizarTela(); }
+    }
+
+    function salvarSalarioFunc(){
+      let valorStr = salarioEl.value.replace(/\./g,'').replace(',','.');
+      const valor=parseFloat(valorStr);
+      if(isNaN(valor)||valor<=0){ alert('Digite um valor válido para o salário!'); return; }
+      salario=valor; localStorage.setItem('salario', salario);
+      salarioEl.value=salario.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+      atualizarTela(); alert('Salário salvo com sucesso!');
+    }
+
+    document.getElementById('adicionar').addEventListener('click',adicionarGasto);
+    document.getElementById('limpar').addEventListener('click',limparTudo);
+    document.getElementById('salvarSalario').addEventListener('click',salvarSalarioFunc);
+
+    document.getElementById('filtrarDia').addEventListener('click',()=>{filtroAtual='dia'; atualizarTela();});
+    document.getElementById('filtrarSemana').addEventListener('click',()=>{filtroAtual='semana'; atualizarTela();});
+    document.getElementById('filtrarMes').addEventListener('click',()=>{filtroAtual='mes'; atualizarTela();});
+
+    atualizarData(); atualizarTela();
+  </script>
+</body>
+</html>
